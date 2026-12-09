@@ -76,26 +76,34 @@ def decode_statuses(statuses):
     }
 
 
+def fetch_snapshot(token, last_modified):
+    url = STATUS_URL if token else URL
+    headers = {"If-Modified-Since": last_modified} if last_modified else {}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    with requests.get(url, headers=headers, timeout=10) as response:
+        response.raise_for_status()
+        if response.status_code == 304:
+            return None, last_modified
+        if response.status_code != 200:
+            raise ValueError(f"Неочікувана відповідь HTTP {response.status_code}")
+        if token:
+            snapshot = decode_statuses(response.json()), datetime.now(timezone.utc)
+        else:
+            snapshot = decode_snapshot(response.content)
+        return snapshot, response.headers.get("Last-Modified")
+
+
 def main():
     token = os.getenv("ALERTS_IN_UA_TOKEN")
-    url = STATUS_URL if token else URL
     last_modified = None
     snapshot = None
     while True:
-        headers = {"If-Modified-Since": last_modified} if last_modified else {}
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
         try:
-            with requests.get(url, headers=headers, timeout=10) as response:
-                response.raise_for_status()
-                if response.status_code == 200:
-                    if token:
-                        snapshot = decode_statuses(response.json()), datetime.now(timezone.utc)
-                    else:
-                        snapshot = decode_snapshot(response.content)
-                    last_modified = response.headers.get("Last-Modified")
-                elif response.status_code != 304 or snapshot is None:
-                    raise ValueError(f"Неочікувана відповідь HTTP {response.status_code}")
+            incoming, last_modified = fetch_snapshot(token, last_modified)
+            snapshot = incoming or snapshot
+            if snapshot is None:
+                raise ValueError("Джерело повернуло 304 до першого знімка")
             statuses, updated = snapshot
             save(statuses)
             print("Перевірено:", datetime.now().isoformat(timespec="seconds"),
