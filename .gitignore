@@ -1,0 +1,10 @@
+venv/
+.venv/
+__pycache__/
+.env
+client_config.json
+city_alerts.json
+city_alerts_snapshot.json
+city_alerts.tmp
+city_alerts_snapshot.tmp
+/paraskeva-fastapi.bundle
