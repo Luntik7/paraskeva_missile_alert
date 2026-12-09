@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import re
 import sys
 import time
@@ -14,7 +13,6 @@ import requests
 
 
 URL = "https://api.alerts.in.ua/v3/alerts/active.mp"
-STATUS_URL = "https://api.alerts.in.ua/v2/iot/active_air_raid_alerts.json"
 OUTPUT = Path(__file__).with_name("city_alerts.json")
 INTERVAL = 15
 CITIES = json.loads(Path(__file__).with_name("cities.json").read_text(encoding="utf-8-sig"))
@@ -67,48 +65,30 @@ def read_snapshot(path):
     return decode_snapshot(body)
 
 
-def decode_statuses(statuses):
-    if not isinstance(statuses, str) or not statuses or set(statuses) - set("NPYR "):
-        raise ValueError("Невідомий формат статусів тривоги")
-    return {
-        city: statuses[uid] if isinstance(uid, int) and 0 <= uid < len(statuses) else " "
-        for city, uid in CITIES.items()
-    }
-
-
-def fetch_snapshot(token, last_modified):
-    url = STATUS_URL if token else URL
+def fetch_snapshot(last_modified):
     headers = {"If-Modified-Since": last_modified} if last_modified else {}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    with requests.get(url, headers=headers, timeout=10) as response:
+    with requests.get(URL, headers=headers, timeout=10) as response:
         response.raise_for_status()
         if response.status_code == 304:
             return None, last_modified
         if response.status_code != 200:
             raise ValueError(f"Неочікувана відповідь HTTP {response.status_code}")
-        if token:
-            snapshot = decode_statuses(response.json()), datetime.now(timezone.utc)
-        else:
-            snapshot = decode_snapshot(response.content)
-        return snapshot, response.headers.get("Last-Modified")
+        return decode_snapshot(response.content), response.headers.get("Last-Modified")
 
 
 def main():
-    token = os.getenv("ALERTS_IN_UA_TOKEN")
     last_modified = None
     snapshot = None
     while True:
         try:
-            incoming, last_modified = fetch_snapshot(token, last_modified)
+            incoming, last_modified = fetch_snapshot(last_modified)
             snapshot = incoming or snapshot
             if snapshot is None:
                 raise ValueError("Джерело повернуло 304 до першого знімка")
             statuses, updated = snapshot
             save(statuses)
             print("Перевірено:", datetime.now().isoformat(timespec="seconds"),
-                  "| Отримано статуси:" if token else "| Оновлення джерела:",
-                  updated.isoformat(), flush=True)
+                  "| Оновлення джерела:", updated.isoformat(), flush=True)
         except (requests.RequestException, OSError, ValueError, KeyError, TypeError, OverflowError,
                 msgpack.UnpackException) as error:
             save(dict.fromkeys(CITIES, " "))

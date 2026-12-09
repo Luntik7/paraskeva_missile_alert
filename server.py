@@ -1,7 +1,6 @@
 import asyncio
 import json
 import logging
-import os
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 
@@ -44,12 +43,11 @@ class AlertState:
 
 
 async def poll_alerts(state):
-    token = os.getenv("ALERTS_IN_UA_TOKEN")
     last_modified = None
     while True:
         previous = state.snapshot
         try:
-            incoming, last_modified = await asyncio.to_thread(fetch_snapshot, token, last_modified)
+            incoming, last_modified = await asyncio.to_thread(fetch_snapshot, last_modified)
             if incoming is None and previous["checked_at"] is None:
                 raise ValueError("Джерело повернуло 304 до першого знімка")
         except (requests.RequestException, msgpack.UnpackException, KeyError, ValueError,
