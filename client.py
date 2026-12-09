@@ -7,7 +7,8 @@ from pathlib import Path
 import requests
 
 
-DEFAULT_CONFIG = Path(__file__).with_name("client_config.json")
+LOCAL_CONFIG = Path(__file__).with_name("client_config.json")
+DEFAULT_CONFIG = Path(__file__).with_name("client_config.example.json")
 READ_TIMEOUT = 25
 RECONNECT_SECONDS = 3
 ACTIVE_CODES = {"P", "Y", "R"}
@@ -98,10 +99,13 @@ def run(config):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--config", type=Path)
     args = parser.parse_args()
     try:
-        config = json.loads(args.config.read_text(encoding="utf-8-sig"))
+        config_path = args.config
+        if config_path is None:
+            config_path = LOCAL_CONFIG if LOCAL_CONFIG.exists() else DEFAULT_CONFIG
+        config = json.loads(config_path.read_text(encoding="utf-8-sig"))
         run(config)
     except KeyboardInterrupt:
         pass

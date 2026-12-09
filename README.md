@@ -13,12 +13,16 @@ python -m pip install -r requirements.txt
 python -m uvicorn server:app --timeout-graceful-shutdown 5
 ```
 
-В іншому вікні скопіюй приклад конфігу й запусти клієнт.
+В іншому вікні запусти клієнт.
 
 ```powershell
-Copy-Item client_config.example.json client_config.json
 python client.py
 ```
+
+Клієнт бере налаштування з `client_config.json`, якщо цей файл є поруч зі
+скриптом. Інакше він використовує `client_config.example.json`, де вказано
+локальний сервер і сповіщення для Львова. Для своїх налаштувань скопіюй
+приклад у `client_config.json` або передай шлях через `--config`.
 
 `cities` у конфігу клієнта задає рівні, які запускають повідомлення.
 `sound` вмикає сигнал термінала. Його чутність залежить від налаштувань термінала.
