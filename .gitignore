@@ -8,3 +8,6 @@ city_alerts_snapshot.json
 city_alerts.tmp
 city_alerts_snapshot.tmp
 /paraskeva-fastapi.bundle
+build/
+dist/
+*.spec

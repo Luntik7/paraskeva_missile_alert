@@ -2,3 +2,4 @@ fastapi
 msgpack
 requests
 uvicorn
+-r client/requirements.txt

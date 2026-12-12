@@ -1,0 +1,231 @@
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import tkinter as tk
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from client.app import Application
+from client.config import Config
+from client.sound import SoundPlayer
+from client.state import AlertState
+from client.tray import SingleInstance
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class StateTests(unittest.TestCase):
+    def test_startup_active_and_duplicate(self):
+        state = AlertState({"Львів": ["Y", "R"], "Київ": ["R"]})
+        snapshot = {"source": "ok", "cities": {"Львів": "R", "Київ": "Y"}}
+        self.assertEqual([(n.city, n.code) for n in state.apply(snapshot)], [("Львів", "R")])
+        self.assertEqual(state.icon, "red")
+        self.assertEqual(state.apply(snapshot), [])
+        state.disconnect()
+        self.assertEqual(state.icon, "offline")
+        self.assertEqual(state.previous["Львів"], "R")
+        self.assertEqual(state.apply(snapshot), [])
+        self.assertEqual(state.icon, "red")
+
+    def test_unknown_and_stale_do_not_clear(self):
+        state = AlertState({"Львів": ["Y", "R"]})
+        state.apply({"source": "ok", "cities": {"Львів": "R"}})
+        for code in ("?", " "):
+            self.assertEqual(state.apply({"source": "ok", "cities": {"Львів": code}}), [])
+            self.assertEqual(state.icon, "offline")
+            self.assertEqual(state.previous["Львів"], "R")
+        self.assertEqual(state.apply({"source": "stale", "cities": {"Львів": "N"}}), [])
+        self.assertEqual(state.previous["Львів"], "R")
+        self.assertEqual(len(state.apply({"source": "ok", "cities": {"Львів": "N"}})), 1)
+        self.assertEqual(state.icon, "gray")
+
+    def test_single_instance(self):
+        first = SingleInstance()
+        try:
+            second = SingleInstance()
+            try:
+                self.assertTrue(second.already_running)
+            finally:
+                second.close()
+        finally:
+            first.close()
+
+    def test_wave_files_and_async_sound(self):
+        with patch("client.sound.winsound.PlaySound") as play:
+            player = SoundPlayer(True)
+            for code, filename in (("Y", "yellow.wav"), ("R", "red.wav"), ("N", "clear.wav")):
+                self.assertGreater(player.play(code), 1000)
+                self.assertTrue(play.call_args.args[0].endswith(filename))
+                self.assertTrue(play.call_args.args[1] & 1)  # SND_ASYNC
+            player.stop()
+            self.assertEqual(play.call_args.args, (None, 0))
+
+
+@unittest.skipUnless(os.name == "nt", "Windows desktop required")
+class TestingServerTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.file = Path(self.directory.name) / "status.json"
+        self.process = None
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.application = None
+        audio_patch = patch("client.sound.winsound.PlaySound")
+        self.audio = audio_patch.start()
+        self.addCleanup(audio_patch.stop)
+        # Explorer's notification-area API may be unavailable to an isolated test
+        # process. The native window and icons still load.
+        tray_patch = patch("client.tray.notify_icon", return_value=True)
+        self.tray_api = tray_patch.start()
+        self.addCleanup(tray_patch.stop)
+        self.addCleanup(self.cleanup)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            self.port = listener.getsockname()[1]
+
+    def cleanup(self):
+        if self.application is not None:
+            self.application.close()
+            self.application.worker.thread.join(5)
+        try:
+            self.root.destroy()
+        finally:
+            self.stop_server()
+            self.directory.cleanup()
+
+    def stop_server(self):
+        if self.process is not None:
+            if self.process.poll() is None:
+                self.process.terminate()
+                self.process.wait(timeout=5)
+            self.process = None
+
+    def start_server(self):
+        program = (
+            "import sys, uvicorn; from pathlib import Path; import server; "
+            "from testing_server import server as test; "
+            "test.STATUS_FILE = Path(sys.argv[1]); server.HEARTBEAT_SECONDS = .2; "
+            "uvicorn.run(test.app, host='127.0.0.1', port=int(sys.argv[2]), log_level='error')"
+        )
+        self.process = subprocess.Popen(
+            [sys.executable, "-c", program, str(self.file), str(self.port)], cwd=ROOT,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+
+    def write(self, code, source="ok"):
+        temporary = self.file.with_suffix(".tmp")
+        temporary.write_text(json.dumps(
+            {"source": source, "cities": {"Львів": code, "Київ": "N"}}
+        ), encoding="utf-8")
+        temporary.replace(self.file)
+
+    def start_client(self):
+        config = Config(f"http://127.0.0.1:{self.port}", {"Львів": ["Y", "R"]}, True)
+        self.application = Application(self.root, config)
+        self.app = self.application
+
+    def wait(self, condition, timeout=10):
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            self.root.update()
+            if condition():
+                return
+            time.sleep(.025)
+        self.fail(f"Timed out: {self.app.state.tooltip}")
+
+    def settle(self, seconds=.6):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            self.root.update()
+            time.sleep(.025)
+
+    def transition(self, code, icon):
+        self.write(code)
+        self.wait(lambda: self.app.state.previous.get("Львів") == code
+                  and self.app.state.icon == icon)
+
+    def assert_popup(self, code):
+        self.assertEqual([n.code for n in self.app.popup.notifications], [code])
+        self.assertIsNotNone(self.app.popup.window)
+        self.assertTrue(self.app.popup.window.attributes("-topmost"))
+
+    def test_all_transitions_mute_and_reconnect(self):
+        self.write("N")
+        self.start_server()
+        self.start_client()
+        self.wait(lambda: self.app.state.icon == "gray")
+        self.assertIsNone(self.app.popup.window)
+
+        self.transition("Y", "yellow")
+        self.assert_popup("Y")
+        self.assertTrue(self.tray_api.called)
+        previous_window = self.app.popup.window
+        self.settle()
+        self.assertIs(self.app.popup.window, previous_window)
+        # Invoke the actual button and check that duplicate snapshots stay quiet.
+        def walk(widget):
+            for child in widget.winfo_children():
+                yield child
+                yield from walk(child)
+        next(widget for widget in walk(previous_window) if isinstance(widget, tk.Button)).invoke()
+        self.assertEqual(self.audio.call_args.args, (None, 0))
+        self.assertEqual(self.app.state.previous["Львів"], "Y")
+        self.settle()
+        self.assertIsNone(self.app.popup.window)
+
+        self.transition("R", "red")
+        self.assert_popup("R")
+        previous_window = self.app.popup.window
+        self.transition("Y", "yellow")
+        self.assert_popup("Y")
+        self.assertFalse(previous_window.winfo_exists())
+        self.transition("N", "gray")
+        self.assert_popup("N")
+        self.transition("R", "red")
+        self.assert_popup("R")
+        # Execute the close-window protocol through Tk.
+        window = self.app.popup.window
+        window.tk.eval(window.protocol("WM_DELETE_WINDOW"))
+        self.assertIsNone(self.app.popup.window)
+        self.assertEqual(self.audio.call_args.args, (None, 0))
+
+        self.write("N", "stale")
+        self.wait(lambda: self.app.state.source == "stale")
+        self.assertEqual(self.app.state.previous["Львів"], "R")
+        self.assertEqual(self.app.state.icon, "offline")
+        self.assertIsNone(self.app.popup.window)
+        self.write("R")
+        self.wait(lambda: self.app.state.icon == "red")
+        self.assertIsNone(self.app.popup.window)
+
+        self.stop_server()
+        self.wait(lambda: not self.app.state.connected)
+        self.assertEqual(self.app.state.previous["Львів"], "R")
+        self.assertEqual(self.app.state.icon, "offline")
+        self.start_server()
+        self.wait(lambda: self.app.state.icon == "red")
+        self.settle()
+        self.assertIsNone(self.app.popup.window)
+        self.transition("N", "gray")
+        self.assert_popup("N")
+        self.app.close()
+        self.app.worker.thread.join(5)
+        self.assertFalse(self.app.worker.thread.is_alive())
+
+    def test_initial_red_alert(self):
+        self.write("R")
+        self.start_server()
+        self.start_client()
+        self.wait(lambda: self.app.state.icon == "red")
+        self.assert_popup("R")
+
+
+if __name__ == "__main__":
+    unittest.main()
