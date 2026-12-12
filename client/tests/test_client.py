@@ -4,6 +4,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tkinter as tk
 import unittest
@@ -14,7 +15,7 @@ from client.app import Application
 from client.config import Config
 from client.sound import SoundPlayer
 from client.state import AlertState
-from client.tray import SingleInstance
+from client.tray import SingleInstance, WM_TRAY, WM_RBUTTONUP, post_message
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -225,6 +226,49 @@ class TestingServerTests(unittest.TestCase):
         self.start_client()
         self.wait(lambda: self.app.state.icon == "red")
         self.assert_popup("R")
+
+    def test_native_tray_menu_commands_and_shutdown(self):
+        self.write("R")
+        self.start_server()
+        self.start_client()
+        self.wait(lambda: self.app.state.icon == "red")
+        self.assert_popup("R")
+        menu_threads = []
+        gui_thread = threading.get_ident()
+        tray_thread = self.app.tray.thread.ident
+        self.assertNotEqual(gui_thread, tray_thread)
+
+        def select(command):
+            def track(*args):
+                menu_threads.append(threading.get_ident())
+                return command
+            return patch("client.tray.track_menu", side_effect=track)
+
+        def open_menu():
+            self.assertTrue(post_message(self.app.tray.window, WM_TRAY, 0, WM_RBUTTONUP))
+
+        # Real Win32 messages reach the tray's callback; only the physical
+        # menu selection is simulated. GUI actions execute via the queue.
+        with select(101):
+            open_menu()
+            self.wait(lambda: self.app.popup.window is None)
+        self.assertEqual(self.audio.call_args.args, (None, 0))
+
+        with select(102):
+            open_menu()
+            self.wait(lambda: self.app.popup.testing)
+
+        with select(103):
+            watchdog = self.root.after(5000, self.root.quit)
+            open_menu()
+            self.root.mainloop()
+            self.root.after_cancel(watchdog)
+        self.assertTrue(self.app.closing)
+        self.assertFalse(self.app.worker.thread.is_alive())
+        self.assertFalse(self.app.tray.thread.is_alive())
+        self.assertIsNone(self.app.popup.window)
+        self.assertEqual(self.audio.call_args.args, (None, 0))
+        self.assertEqual(menu_threads, [tray_thread] * 3)
 
 
 if __name__ == "__main__":

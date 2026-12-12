@@ -39,7 +39,8 @@ class Application:
         self.popup = AlertPopup(root, SoundPlayer(config.sound))
         self.closing = False
         self.timer = None
-        self.tray = TrayIcon(root, self.state, self.popup.dismiss, self.popup.test, self.quit)
+        self.tray = TrayIcon(self.state, self.events)
+        self.tray_actions = {101: self.popup.dismiss, 102: self.popup.test, 103: self.quit}
         try:
             self.worker.start()
             self.timer = root.after(100, self.consume_events)
@@ -52,16 +53,19 @@ class Application:
         if self.closing:
             return
         try:
-            while True:
+            while not self.closing:
                 kind, snapshot = self.events.get_nowait()
-                if kind == "disconnect":
+                if kind == "tray":
+                    self.tray_actions[snapshot]()
+                    continue
+                elif kind == "disconnect":
                     self.state.disconnect()
                 else:
                     notifications = self.state.apply(snapshot)
                     for notification in notifications:
                         logger.info("%s — %s", notification.city, notification.code)
                     self.popup.apply(self.state, notifications)
-                self.tray.update()
+                self.tray.update(self.state)
         except queue.Empty:
             pass
         finally:
@@ -79,9 +83,9 @@ class Application:
         if self.timer is not None:
             self.root.after_cancel(self.timer)
             self.timer = None
+        self.worker.stop()
         self.popup.dismiss()
         self.tray.close()
-        self.worker.stop()
 
     def wait_for_worker(self):
         if self.worker.thread.is_alive():
