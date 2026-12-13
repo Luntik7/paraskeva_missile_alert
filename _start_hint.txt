@@ -1,0 +1,7 @@
+TEST
+python -m uvicorn testing_server.server:app --host 127.0.0.1 --port 8001
+python client.py --config testing_server/client_config.test.json
+
+PROD
+python -m uvicorn server:app --host 127.0.0.1 --port 8000
+python client.py
