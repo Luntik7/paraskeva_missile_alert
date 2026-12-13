@@ -48,6 +48,8 @@ class AlertPopup:
         window = self.window = tk.Toplevel(self.root)
         window.withdraw()
         window.title(APP_NAME)
+        # A compact, borderless notification without Windows caption buttons.
+        window.overrideredirect(True)
         window.attributes("-topmost", True)
         window.resizable(False, False)
         window.configure(bg="#FFFFFF")

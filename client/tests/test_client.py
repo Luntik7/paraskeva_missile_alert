@@ -169,6 +169,7 @@ class TestingServerTests(unittest.TestCase):
         self.assertEqual([n.code for n in self.app.popup.notifications], [code])
         self.assertIsNotNone(self.app.popup.window)
         self.assertTrue(self.app.popup.window.attributes("-topmost"))
+        self.assertTrue(self.app.popup.window.overrideredirect())
 
     def test_all_transitions_mute_and_reconnect(self):
         self.write("N")
