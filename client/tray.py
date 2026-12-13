@@ -164,7 +164,7 @@ class TrayIcon:
         self.instance = get_module(None)
         self.taskbar_created = register_message("TaskbarCreated")
         self.proc = WNDPROC(self._window_proc)
-        for name in ("red", "yellow", "gray", "offline"):
+        for name in ("red", "yellow", "gray", "offline", "unknown"):
             icon = load_icon(None, str(asset_path("icons", name + ".ico")), 1,
                              get_metrics(49), get_metrics(50), 0x10)
             if not icon:

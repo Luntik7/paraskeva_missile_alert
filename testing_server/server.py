@@ -12,7 +12,6 @@ from server import AlertState, events, status
 
 
 STATUS_FILE = Path(__file__).with_name("status.json")
-CITY_CODES = {"N", "P", "Y", "R", "?", " "}
 SOURCE_CODES = {"starting", "ok", "stale"}
 logger = logging.getLogger(__name__)
 
@@ -23,8 +22,10 @@ def refresh(state: AlertState):
         snapshot = json.loads(STATUS_FILE.read_text(encoding="utf-8-sig"))
         cities = snapshot["cities"]
         source = snapshot.get("source", "ok")
-        if not isinstance(cities, dict) or any(code not in CITY_CODES for code in cities.values()):
-            raise ValueError("cities має містити коди N, P, Y, R, ? або пробіл")
+        # Unknown strings (including an empty code) are valid test scenarios.
+        # Do not mark the whole source stale because a city has an unknown code.
+        if not isinstance(cities, dict) or any(not isinstance(code, str) for code in cities.values()):
+            raise ValueError("cities має містити рядкові коди станів")
         if source not in SOURCE_CODES:
             raise ValueError("source має бути starting, ok або stale")
     except (OSError, ValueError, KeyError, TypeError) as error:

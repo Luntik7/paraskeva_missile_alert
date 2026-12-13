@@ -37,14 +37,27 @@ class StateTests(unittest.TestCase):
     def test_unknown_and_stale_do_not_clear(self):
         state = AlertState({"Львів": ["Y", "R"]})
         state.apply({"source": "ok", "cities": {"Львів": "R"}})
-        for code in ("?", " "):
+        for code in ("?", " ", "", "X"):
             self.assertEqual(state.apply({"source": "ok", "cities": {"Львів": code}}), [])
-            self.assertEqual(state.icon, "offline")
+            self.assertEqual(state.icon, "unknown")
+            self.assertTrue(state.connected)
+            self.assertEqual(state.connection_text, "Підключено")
+            self.assertIn("Невідомий тип тривоги", state.city_text("Львів"))
+            self.assertIn("Червона тривога", state.city_text("Львів"))
             self.assertEqual(state.previous["Львів"], "R")
         self.assertEqual(state.apply({"source": "stale", "cities": {"Львів": "N"}}), [])
+        self.assertEqual(state.icon, "offline")
         self.assertEqual(state.previous["Львів"], "R")
         self.assertEqual(len(state.apply({"source": "ok", "cities": {"Львів": "N"}})), 1)
         self.assertEqual(state.icon, "gray")
+
+    def test_unknown_city_does_not_hide_confirmed_alert(self):
+        state = AlertState({"Львів": ["Y", "R"], "Київ": ["Y", "R"]})
+        snapshot = {"source": "ok", "cities": {"Львів": "", "Київ": "R"}}
+        self.assertEqual([(n.city, n.code) for n in state.apply(snapshot)], [("Київ", "R")])
+        self.assertEqual(state.icon, "red")
+        self.assertEqual(state.city_text("Львів"), "Львів: Невідомий тип тривоги")
+        self.assertEqual(state.connection_text, "Підключено")
 
     def test_single_instance(self):
         first = SingleInstance()
@@ -226,6 +239,31 @@ class TestingServerTests(unittest.TestCase):
         self.start_client()
         self.wait(lambda: self.app.state.icon == "red")
         self.assert_popup("R")
+
+    def test_unknown_code_keeps_sse_connected(self):
+        # Start with the exact payload that previously made the test source stale.
+        self.write("")
+        self.start_server()
+        self.start_client()
+        self.wait(lambda: self.app.state.icon == "unknown")
+        self.assertEqual(self.app.state.source, "ok")
+        self.assertTrue(self.app.state.connected)
+        self.assertEqual(self.app.state.connection_text, "Підключено")
+        self.assertEqual(self.app.state.city_text("Львів"), "Львів: Невідомий тип тривоги")
+        self.assertIsNone(self.app.popup.window)
+
+        self.transition("R", "red")
+        self.assert_popup("R")
+        self.app.popup.dismiss()
+        self.write("X")
+        self.wait(lambda: self.app.state.icon == "unknown")
+        self.assertEqual(self.app.state.source, "ok")
+        self.assertEqual(self.app.state.previous["Львів"], "R")
+        self.assertIsNone(self.app.popup.window)
+        self.transition("R", "red")
+        self.assertIsNone(self.app.popup.window)
+        self.transition("N", "gray")
+        self.assert_popup("N")
 
     def test_native_tray_menu_commands_and_shutdown(self):
         self.write("R")

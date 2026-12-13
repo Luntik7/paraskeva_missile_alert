@@ -59,7 +59,7 @@ class AlertState:
         fresh_codes = [code for city, code in self.previous.items() if city not in self.uncertain]
         code = max(fresh_codes, key=PRIORITY.get, default="N")
         if code == "N" and self.uncertain:
-            return "offline"
+            return "unknown"
         return {"N": "gray", "P": "yellow", "Y": "yellow", "R": "red"}[code]
 
     @property
@@ -70,8 +70,6 @@ class AlertState:
             return "Підключено · очікуємо дані"
         if self.source == "stale":
             return "Підключено · дані застаріли"
-        if self.uncertain:
-            return "Підключено · стан уточнюється"
         return "Підключено"
 
     def city_text(self, city):
@@ -80,6 +78,11 @@ class AlertState:
             label = "Тривоги немає"
         else:
             label = LABELS.get(code, "Стан невідомий")
+        if self.connected and self.source == "ok" and city in self.uncertain:
+            unknown = "Невідомий тип тривоги"
+            if code is not None:
+                unknown += f" (останній стан: {label})"
+            return f"{city}: {unknown}"
         if code is not None and (not self.connected or self.source != "ok" or city in self.uncertain):
             label += " (неактуально)"
         return f"{city}: {label}"
