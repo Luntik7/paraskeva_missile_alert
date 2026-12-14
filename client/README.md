@@ -22,12 +22,29 @@ pythonw -m client
 
 ## Конфігурація
 
-Скопіюй `client/client_config.example.json` у `client/client_config.json`
-для власних налаштувань. Попередній `client_config.json` у корені проєкту
-також підтримується, якщо локального конфігу в папці клієнта немає.
-Аргумент `--config` має найвищий пріоритет.
+Адреса сервера зберігається окремо від параметрів сповіщень.
+Для запуску з коду скопіюй `client/server_config.example.json` у
+`client/server_config.json`; у зібраному клієнті `server_config.json` лежить
+поруч із `ParaskevaAlert.exe`. Приклад:
 
-- `server_url` — адреса сервера без `/events`.
+```json
+{
+  "host": "127.0.0.1",
+  "port": 8000,
+  "scheme": "http"
+}
+```
+
+Заміни `host` на фактичне DNS-ім'я або IP сервера, а `port` — на його порт.
+`scheme` може бути `http` або `https` (якщо налаштовано TLS).
+Після редагування перезапусти клієнт; перезбирати EXE не потрібно.
+
+Параметри сповіщень налаштовуються в `client/client_config.json`
+(або `client_config.json` поруч із EXE), на основі `client_config.example.json`.
+Попередній `client_config.json` у корені проєкту також підтримується.
+Старий `server_url` залишається сумісним, а явний `--config` із `server_url`
+дозволяє запускати тестовий клієнт незалежно від робочого `server_config.json`.
+
 - `cities` — міста та рівні, на які має реагувати сповіщення.
 - `sound` — відтворювати звук при зміні стану. Візуальне сповіщення
   показується і при `false`.
@@ -81,14 +98,20 @@ python -m unittest discover -s client/tests -v
 
 ## Збірка автономного EXE
 
-На Windows із кореня репозиторію:
+На Windows із кореня репозиторію, у середовищі з `client/requirements.txt`:
 
 ```powershell
 python -m pip install pyinstaller
-python -m PyInstaller --noconfirm --onefile --windowed --name ParaskevaAlert --icon client/assets/icons/gray.ico --add-data "client/assets:client/assets" --add-data "client/client_config.example.json:client" client.py
+python -m client.build_exe
 ```
 
-Результат — `dist/ParaskevaAlert.exe`. Для конфігурації поклади
-`client_config.json` поруч із EXE. Для заміни звуків чи ICO поклади
+Результат — `dist/ParaskevaAlert/ParaskevaAlert.exe` та архів
+`dist/ParaskevaAlert.zip` з двома зовнішніми JSON-конфігами. Якщо PyInstaller
+недоступний, `python -m client.build_exe --portable` створює переносний пакет
+з EXE-запускачем, локальним Python і залежностями. Для цього потрібен
+компілятор .NET Framework на ПК збірки (не на цільових ПК).
+Переносну збірку потрібно копіювати цілою папкою, а не лише EXE. Повторна
+збірка з `--output dist/ParaskevaAlert-new` не перезаписує старі конфіги.
+Для заміни звуків чи ICO поклади
 файли з відповідними назвами у `assets/sounds/` або `assets/icons/`
 поруч з EXE. За їх відсутності застосунок бере вбудовані ресурси.

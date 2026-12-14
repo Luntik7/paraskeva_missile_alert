@@ -12,13 +12,39 @@ from pathlib import Path
 from unittest.mock import patch
 
 from client.app import Application
-from client.config import Config
+from client.config import Config, load_config, load_server_url
 from client.sound import SoundPlayer
 from client.state import AlertState
 from client.tray import SingleInstance, WM_TRAY, WM_RBUTTONUP, post_message
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class ConfigTests(unittest.TestCase):
+    def test_separate_endpoint_and_explicit_legacy_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            config = directory / "client_config.json"
+            config.write_text(json.dumps({"cities": {"Львів": ["Y", "R"]}, "sound": True}), encoding="utf-8")
+            connection = directory / "server_config.json"
+            connection.write_text(json.dumps({"host": "alerts.medcentr.local", "port": 8000}), encoding="utf-8")
+            with patch("client.config.INSTALL_DIR", directory):
+                self.assertEqual(load_config().server_url, "http://alerts.medcentr.local:8000")
+                connection.write_text(json.dumps({"host": "192.168.1.100", "port": 8080, "scheme": "https"}), encoding="utf-8")
+                self.assertEqual(load_config().server_url, "https://192.168.1.100:8080")
+                test = ROOT / "testing_server" / "client_config.test.json"
+                self.assertEqual(load_config(test).server_url, "http://127.0.0.1:8001")
+
+    def test_invalid_endpoint_and_ipv6(self):
+        with tempfile.TemporaryDirectory() as directory:
+            connection = Path(directory) / "server_config.json"
+            for host, port in (("http://alerts.local", 8000), ("alerts.local", 65536), ("alerts.local", True)):
+                connection.write_text(json.dumps({"host": host, "port": port}), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    load_server_url(connection)
+            connection.write_text(json.dumps({"host": "::1", "port": 8000}), encoding="utf-8")
+            self.assertEqual(load_server_url(connection), "http://[::1]:8000")
 
 
 class StateTests(unittest.TestCase):
