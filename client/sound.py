@@ -3,6 +3,7 @@ import wave
 import winsound
 
 from .config import asset_path
+from .scheduled import normalize_sound_path
 
 
 logger = logging.getLogger(__name__)
@@ -19,16 +20,17 @@ class SoundPlayer:
         except RuntimeError:
             logger.exception("Не вдалося зупинити звук")
 
-    def play_metronome(self):
+    def play_scheduled(self, sound_path):
         self.stop()
         if not self.enabled:
             return
-        path = asset_path("sounds", "metronome.wav")
         try:
+            relative = normalize_sound_path(sound_path)
+            path = asset_path(*relative.split("/")[1:])
             winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC |
                                winsound.SND_LOOP | winsound.SND_NODEFAULT)
-        except (OSError, RuntimeError):
-            logger.exception("Не вдалося відтворити метроном %s", path)
+        except (OSError, RuntimeError, ValueError):
+            logger.exception("Не вдалося відтворити звук події %s", sound_path)
 
     def play(self, code, *, force=False):
         self.stop()

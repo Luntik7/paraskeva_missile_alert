@@ -170,7 +170,7 @@ class ScheduledPopup:
         window.geometry(f"{width}x{height}+{x}+{y}")
         window.deiconify()
         window.lift()
-        self.sound.play_metronome()
+        self.sound.play_scheduled(event.sound_path)
         self._tick()
 
     def _tick(self):

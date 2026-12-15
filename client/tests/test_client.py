@@ -278,13 +278,14 @@ class TestingServerTests(unittest.TestCase):
         self.wait(lambda: self.app.state.icon == "gray")
         start = datetime.now(ZoneInfo("Europe/Kyiv")) + timedelta(seconds=1)
         event = {"id": "test", "title": "Хвилина мовчання", "start": start.strftime("%H:%M:%S"),
-                 "weekdays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "duration_seconds": 30}
+                 "weekdays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "duration_seconds": 30,
+                 "sound_path": "assets/sounds/clear.wav"}
         self.schedule_file.write_text(json.dumps({"timezone": "Europe/Kyiv", "events": [event]}), encoding="utf-8")
         self.wait(lambda: self.app.scheduled_popup.window is not None)
         window = self.app.scheduled_popup.window
         self.assertTrue(window.overrideredirect())
         self.assertTrue(window.attributes("-topmost"))
-        self.assertTrue(self.audio.call_args.args[0].endswith("metronome.wav"))
+        self.assertTrue(self.audio.call_args.args[0].endswith("clear.wav"))
         self.assertTrue(self.audio.call_args.args[1] & 8)  # SND_LOOP
         deadline = self.app.scheduled_popup.event.deadline
         self.settle()
@@ -301,8 +302,10 @@ class TestingServerTests(unittest.TestCase):
         self.assertEqual(self.audio.call_args.args, (None, 0))
 
         event["id"] = "second"
+        event["sound_path"] = "assets/sounds/metronome.wav"
         self.schedule_file.write_text(json.dumps({"timezone": "Europe/Kyiv", "events": [event]}), encoding="utf-8")
         self.wait(lambda: self.app.scheduled_popup.window is not None)
+        self.assertTrue(self.audio.call_args.args[0].endswith("metronome.wav"))
         self.transition("R", "red")
         self.assertIsNone(self.app.scheduled_popup.window)
         self.assert_popup("R")

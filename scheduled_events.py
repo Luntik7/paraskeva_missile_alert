@@ -14,6 +14,19 @@ from zoneinfo import ZoneInfo
 logger = logging.getLogger(__name__)
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 EVENTS_FILE = Path(__file__).with_name("events.json")
+DEFAULT_SOUND_PATH = "assets/sounds/metronome.wav"
+
+
+def normalize_sound_path(value):
+    if not isinstance(value, str):
+        raise ValueError("sound_path має бути відносним шляхом до WAV-файлу")
+    value = value.replace("\\", "/")
+    parts = value.split("/")
+    if (len(parts) < 3 or parts[:2] != ["assets", "sounds"] or
+            any(part in ("", ".", "..") or re.search(r'[<>:"|?*\x00-\x1f]', part) for part in parts) or
+            not parts[-1].lower().endswith(".wav")):
+        raise ValueError("sound_path має вказувати на WAV у assets/sounds/")
+    return value
 
 
 @dataclass(frozen=True)
@@ -24,6 +37,7 @@ class Event:
     weekdays: frozenset[str]
     duration_seconds: int
     enabled: bool
+    sound_path: str = DEFAULT_SOUND_PATH
 
 
 @dataclass(frozen=True)
@@ -41,6 +55,7 @@ class Occurrence:
             "occurrence_id": f"{self.event.id}:{self.starts_at.isoformat()}",
             "title": self.event.title,
             "duration_seconds": self.event.duration_seconds,
+            "sound_path": self.event.sound_path,
             "remaining_ms": min(remaining, self.event.duration_seconds * 1000),
             "starts_at": self.starts_at.isoformat(),
             "ends_at": self.ends_at.isoformat(),
@@ -64,6 +79,7 @@ class Schedule:
             ident, title, start = row["id"], row["title"], row["start"]
             days, duration = row["weekdays"], row["duration_seconds"]
             enabled = row.get("enabled", True)
+            sound_path = normalize_sound_path(row.get("sound_path", DEFAULT_SOUND_PATH))
             if not isinstance(ident, str) or not re.fullmatch(r"[\w-]{1,64}", ident) or ident in ids:
                 raise ValueError("id має бути унікальним і непорожнім")
             if not isinstance(title, str) or not title.strip() or len(title) > 160:
@@ -75,7 +91,7 @@ class Schedule:
             if type(duration) is not int or not 1 <= duration <= 86400 or type(enabled) is not bool:
                 raise ValueError("duration_seconds: 1–86400; enabled: true/false")
             ids.add(ident)
-            entries.append(Event(ident, title, time.fromisoformat(start), frozenset(days), duration, enabled))
+            entries.append(Event(ident, title, time.fromisoformat(start), frozenset(days), duration, enabled, sound_path))
         return cls(zone, tuple(entries))
 
     def active(self, now):

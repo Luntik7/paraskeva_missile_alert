@@ -44,7 +44,9 @@ pythonw -m client
 `events.json` — серверний розклад. За замовчуванням щодня о 09:00
 за `Europe/Kyiv` запускається загальнонаціональна хвилина мовчання.
 Кожна подія має `id`, `title`, `start` (`HH:MM` або `HH:MM:SS`),
-`weekdays` (mon, tue, wed, thu, fri, sat, sun), `duration_seconds` та `enabled`.
+`weekdays` (mon, tue, wed, thu, fri, sat, sun), `duration_seconds`, `sound_path`
+та `enabled`. `sound_path` — відносний шлях до WAV-файлу в `assets/sounds/`
+на клієнтському ПК, наприклад `assets/sounds/metronome.wav`.
 Сервер перечитує файл автоматично; помилкова правка не замінює останній
 валідний розклад. Для Windows потрібен пакет `tzdata` з `requirements.txt`.
 
