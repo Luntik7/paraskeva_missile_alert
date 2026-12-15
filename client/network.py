@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import threading
+import time
 
 import httpx
 
@@ -65,6 +66,7 @@ class SSEWorker:
                                     data.append(line[5:].removeprefix(" "))
                                 elif not line and data:
                                     snapshot = validate_snapshot(json.loads("\n".join(data)))
+                                    snapshot["_received_monotonic"] = time.monotonic()
                                     self.events.put(("snapshot", snapshot))
                                     data.clear()
                     except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:

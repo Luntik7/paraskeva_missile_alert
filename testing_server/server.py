@@ -9,9 +9,11 @@ from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 
 from server import AlertState, events, status
+from scheduled_events import watch_schedule
 
 
 STATUS_FILE = Path(__file__).with_name("status.json")
+EVENTS_FILE = Path(__file__).with_name("events.json")
 SOURCE_CODES = {"starting", "ok", "stale"}
 logger = logging.getLogger(__name__)
 
@@ -48,13 +50,15 @@ async def watch_file(state: AlertState):
 async def lifespan(app: FastAPI):
     state = app.state.alerts = AlertState()
     refresh(state)
-    task = asyncio.create_task(watch_file(state))
+    tasks = [asyncio.create_task(watch_file(state)), asyncio.create_task(watch_schedule(state, EVENTS_FILE))]
     try:
         yield
     finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 app = FastAPI(title="Paraskeva Missile Alert — тест", lifespan=lifespan)

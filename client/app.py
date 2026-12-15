@@ -8,9 +8,10 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from tkinter import messagebox
 
-from .config import load_config
-from .gui import APP_NAME, AlertPopup
+from .config import ACTIVE_CODES, load_config
+from .gui import APP_NAME, AlertPopup, ScheduledPopup
 from .network import SSEWorker
+from .scheduled import ScheduledEvents
 from .sound import SoundPlayer
 from .state import AlertState
 from .tray import SingleInstance, TrayIcon
@@ -36,11 +37,14 @@ class Application:
         self.state = AlertState(config.cities)
         self.events = queue.SimpleQueue()
         self.worker = SSEWorker(config.server_url, self.events)
-        self.popup = AlertPopup(root, SoundPlayer(config.sound))
+        self.sound = SoundPlayer(config.sound)
+        self.popup = AlertPopup(root, self.sound)
+        self.schedules = ScheduledEvents()
+        self.scheduled_popup = ScheduledPopup(root, self.sound, self.schedules.dismiss)
         self.closing = False
         self.timer = None
         self.tray = TrayIcon(self.state, self.events)
-        self.tray_actions = {101: self.popup.dismiss, 102: self.popup.test, 103: self.quit}
+        self.tray_actions = {101: self.dismiss_current, 102: self.test_sound, 103: self.quit}
         try:
             self.worker.start()
             self.timer = root.after(100, self.consume_events)
@@ -62,6 +66,10 @@ class Application:
                     self.state.disconnect()
                 else:
                     notifications = self.state.apply(snapshot)
+                    self.schedules.apply(snapshot, snapshot.get("_received_monotonic"))
+                    # Stop the metronome before starting an alarm, not after it.
+                    if notifications or self.active_alert():
+                        self.scheduled_popup.hide()
                     for notification in notifications:
                         logger.info("%s — %s", notification.city, notification.code)
                     self.popup.apply(self.state, notifications)
@@ -70,7 +78,28 @@ class Application:
             pass
         finally:
             if not self.closing:
+                self.refresh_scheduled()
                 self.timer = self.root.after(100, self.consume_events)
+
+    def active_alert(self):
+        # Keep a known active alert in priority even if the data become uncertain.
+        return any(code in ACTIVE_CODES for code in self.state.previous.values())
+
+    def refresh_scheduled(self):
+        if self.active_alert() or self.popup.window is not None:
+            self.scheduled_popup.hide()
+        else:
+            self.scheduled_popup.present(self.schedules.current())
+
+    def dismiss_current(self):
+        if self.scheduled_popup.window is not None:
+            self.scheduled_popup.dismiss()
+        else:
+            self.popup.dismiss()
+
+    def test_sound(self):
+        self.scheduled_popup.hide()
+        self.popup.test()
 
     def quit(self):
         self.close()
@@ -84,6 +113,7 @@ class Application:
             self.root.after_cancel(self.timer)
             self.timer = None
         self.worker.stop()
+        self.scheduled_popup.hide()
         self.popup.dismiss()
         self.tray.close()
 

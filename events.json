@@ -1,0 +1,13 @@
+{
+  "timezone": "Europe/Kyiv",
+  "events": [
+    {
+      "id": "minute_of_silence",
+      "title": "Загальнонаціональна хвилина мовчання",
+      "start": "09:00",
+      "weekdays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+      "duration_seconds": 60,
+      "enabled": true
+    }
+  ]
+}

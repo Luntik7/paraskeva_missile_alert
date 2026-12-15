@@ -1,4 +1,6 @@
 import tkinter as tk
+import math
+import time
 from tkinter import font
 
 from .state import LABELS, PRIORITY, Notification
@@ -102,3 +104,84 @@ class AlertPopup:
             state.previous.get(item.city) != item.code for item in self.notifications
         ):
             self.dismiss()
+
+
+class ScheduledPopup:
+    """One borderless countdown window; the alarm popup always takes priority."""
+
+    def __init__(self, root, sound, on_dismiss):
+        self.root = root
+        self.sound = sound
+        self.on_dismiss = on_dismiss
+        self.window = None
+        self.event = None
+        self.timer = None
+
+    def hide(self):
+        if self.timer is not None:
+            self.root.after_cancel(self.timer)
+            self.timer = None
+        if self.window is not None:
+            self.sound.stop()
+            self.window.destroy()
+            self.window = None
+        self.event = None
+
+    def dismiss(self):
+        if self.event is not None:
+            self.on_dismiss(self.event.occurrence_id)
+        self.hide()
+
+    def present(self, event):
+        if event is None or event.deadline <= time.monotonic():
+            self.hide()
+            return
+        if self.event is not None and self.event.occurrence_id == event.occurrence_id:
+            self.event = event
+            return
+        self.hide()
+        self.event = event
+        window = self.window = tk.Toplevel(self.root)
+        window.withdraw()
+        window.title(APP_NAME)
+        window.overrideredirect(True)
+        window.attributes("-topmost", True)
+        window.resizable(False, False)
+        window.configure(bg="#FFFFFF")
+        window.protocol("WM_DELETE_WINDOW", self.dismiss)
+        window.bind("<Escape>", lambda _: self.dismiss())
+        tk.Frame(window, bg="#334155", height=6).pack(fill="x")
+        body = tk.Frame(window, bg="#FFFFFF", padx=22, pady=18)
+        body.pack(fill="both", expand=True)
+        tk.Label(body, text=APP_NAME, fg="#64748B", bg="#FFFFFF", font=("Segoe UI", 10)).pack(anchor="w")
+        tk.Label(body, text=event.title, fg="#172033", bg="#FFFFFF", font=("Segoe UI", 18, "bold"),
+                 wraplength=320, justify="left").pack(anchor="w", pady=(8, 12))
+        self.counter = tk.Label(body, text="00:00", fg="#172033", bg="#F1F5F9",
+                                font=("Segoe UI", 34, "bold"), pady=10)
+        self.counter.pack(fill="x")
+        tk.Button(body, text="Вимкнути звук", command=self.dismiss, cursor="hand2",
+                  bg="#172033", fg="#FFFFFF", activebackground="#334155", activeforeground="#FFFFFF",
+                  relief="flat", borderwidth=0, font=("Segoe UI", 11, "bold"), padx=18, pady=10).pack(fill="x", pady=(13, 0))
+        window.update_idletasks()
+        width, height = max(360, window.winfo_reqwidth()), window.winfo_reqheight()
+        area = work_area()
+        x = max(area.left, area.right - width - 22)
+        y = max(area.top, area.bottom - height - 22)
+        window.geometry(f"{width}x{height}+{x}+{y}")
+        window.deiconify()
+        window.lift()
+        self.sound.play_metronome()
+        self._tick()
+
+    def _tick(self):
+        self.timer = None
+        if self.event is None:
+            return
+        remaining = self.event.deadline - time.monotonic()
+        if remaining <= 0:
+            self.hide()
+            return
+        seconds = math.ceil(remaining)
+        minutes, seconds = divmod(seconds, 60)
+        self.counter.configure(text=f"{minutes:02d}:{seconds:02d}")
+        self.timer = self.root.after(max(1, min(100, math.ceil(remaining * 1000))), self._tick)

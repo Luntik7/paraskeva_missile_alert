@@ -8,8 +8,10 @@ import threading
 import time
 import tkinter as tk
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from client.app import Application
 from client.config import Config, load_config, load_server_url
@@ -112,6 +114,8 @@ class TestingServerTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.file = Path(self.directory.name) / "status.json"
+        self.schedule_file = Path(self.directory.name) / "events.json"
+        self.schedule_file.write_text('{"timezone": "Europe/Kyiv", "events": []}', encoding="utf-8")
         self.process = None
         self.root = tk.Tk()
         self.root.withdraw()
@@ -150,11 +154,11 @@ class TestingServerTests(unittest.TestCase):
         program = (
             "import sys, uvicorn; from pathlib import Path; import server; "
             "from testing_server import server as test; "
-            "test.STATUS_FILE = Path(sys.argv[1]); server.HEARTBEAT_SECONDS = .2; "
-            "uvicorn.run(test.app, host='127.0.0.1', port=int(sys.argv[2]), log_level='error')"
+            "test.STATUS_FILE = Path(sys.argv[1]); test.EVENTS_FILE = Path(sys.argv[2]); server.HEARTBEAT_SECONDS = .2; "
+            "uvicorn.run(test.app, host='127.0.0.1', port=int(sys.argv[3]), log_level='error')"
         )
         self.process = subprocess.Popen(
-            [sys.executable, "-c", program, str(self.file), str(self.port)], cwd=ROOT,
+            [sys.executable, "-c", program, str(self.file), str(self.schedule_file), str(self.port)], cwd=ROOT,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
@@ -266,6 +270,46 @@ class TestingServerTests(unittest.TestCase):
         self.start_client()
         self.wait(lambda: self.app.state.icon == "red")
         self.assert_popup("R")
+
+    def test_scheduled_event_reconnect_mute_and_alert_priority(self):
+        self.write("N")
+        self.start_server()
+        self.start_client()
+        self.wait(lambda: self.app.state.icon == "gray")
+        start = datetime.now(ZoneInfo("Europe/Kyiv")) + timedelta(seconds=1)
+        event = {"id": "test", "title": "Хвилина мовчання", "start": start.strftime("%H:%M:%S"),
+                 "weekdays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "duration_seconds": 30}
+        self.schedule_file.write_text(json.dumps({"timezone": "Europe/Kyiv", "events": [event]}), encoding="utf-8")
+        self.wait(lambda: self.app.scheduled_popup.window is not None)
+        window = self.app.scheduled_popup.window
+        self.assertTrue(window.overrideredirect())
+        self.assertTrue(window.attributes("-topmost"))
+        self.assertTrue(self.audio.call_args.args[0].endswith("metronome.wav"))
+        self.assertTrue(self.audio.call_args.args[1] & 8)  # SND_LOOP
+        deadline = self.app.scheduled_popup.event.deadline
+        self.settle()
+        self.assertIs(self.app.scheduled_popup.window, window)
+        self.stop_server()
+        self.wait(lambda: not self.app.state.connected)
+        self.start_server()
+        self.wait(lambda: self.app.state.connected)
+        self.assertIs(self.app.scheduled_popup.window, window)
+        self.assertLessEqual(self.app.scheduled_popup.event.deadline, deadline)
+        self.app.dismiss_current()
+        self.settle()
+        self.assertIsNone(self.app.scheduled_popup.window)
+        self.assertEqual(self.audio.call_args.args, (None, 0))
+
+        event["id"] = "second"
+        self.schedule_file.write_text(json.dumps({"timezone": "Europe/Kyiv", "events": [event]}), encoding="utf-8")
+        self.wait(lambda: self.app.scheduled_popup.window is not None)
+        self.transition("R", "red")
+        self.assertIsNone(self.app.scheduled_popup.window)
+        self.assert_popup("R")
+        self.assertTrue(self.audio.call_args.args[0].endswith("red.wav"))
+        self.app.dismiss_current()
+        self.settle()
+        self.assertIsNone(self.app.scheduled_popup.window)
 
     def test_unknown_code_keeps_sse_connected(self):
         # Start with the exact payload that previously made the test source stale.

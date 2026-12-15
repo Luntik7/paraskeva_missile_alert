@@ -19,6 +19,17 @@ class SoundPlayer:
         except RuntimeError:
             logger.exception("Не вдалося зупинити звук")
 
+    def play_metronome(self):
+        self.stop()
+        if not self.enabled:
+            return
+        path = asset_path("sounds", "metronome.wav")
+        try:
+            winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC |
+                               winsound.SND_LOOP | winsound.SND_NODEFAULT)
+        except (OSError, RuntimeError):
+            logger.exception("Не вдалося відтворити метроном %s", path)
+
     def play(self, code, *, force=False):
         self.stop()
         path = asset_path("sounds", SOUND_FILES[code])
