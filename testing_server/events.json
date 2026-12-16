@@ -3,12 +3,12 @@
   "events": [
     {
       "id": "minute_of_silence_test",
-      "title": "Тестова хвилина мовчання",
-      "start": "09:00",
+      "title": "Загальнонаціональна хвилина мовчання",
+      "start": "16:54",
       "weekdays": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
       "duration_seconds": 60,
       "sound_path": "assets/sounds/metronome.wav",
-      "enabled": false
+      "enabled": true
     }
   ]
 }
