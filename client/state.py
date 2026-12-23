@@ -41,6 +41,8 @@ class AlertState:
         self.uncertain.clear()
         for city, levels in self.subscriptions.items():
             code = snapshot["cities"].get(city)
+            if code == " ":
+                code = "N"
             if code not in PRIORITY:
                 self.uncertain.add(city)
                 continue

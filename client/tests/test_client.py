@@ -79,10 +79,24 @@ class StateTests(unittest.TestCase):
         self.assertEqual(state.apply(snapshot), [])
         self.assertEqual(state.icon, "red")
 
+    def test_space_and_n_both_mean_clear(self):
+        state = AlertState({"Львів": ["Y", "R"]})
+        self.assertEqual(state.apply({"source": "ok", "cities": {"Львів": " "}}), [])
+        self.assertEqual(state.icon, "gray")
+        self.assertEqual(state.city_text("Львів"), "Львів: Тривоги немає")
+
+        state.apply({"source": "ok", "cities": {"Львів": "R"}})
+        self.assertEqual(state.apply({"source": "stale", "cities": {"Львів": " "}}), [])
+        self.assertEqual(state.previous["Львів"], "R")
+        cleared = state.apply({"source": "ok", "cities": {"Львів": " "}})
+        self.assertEqual([(n.city, n.code) for n in cleared], [("Львів", "N")])
+        self.assertEqual(state.icon, "gray")
+        self.assertEqual(state.apply({"source": "ok", "cities": {"Львів": "N"}}), [])
+
     def test_unknown_and_stale_do_not_clear(self):
         state = AlertState({"Львів": ["Y", "R"]})
         state.apply({"source": "ok", "cities": {"Львів": "R"}})
-        for code in ("?", " ", "", "X"):
+        for code in ("?", "", "X"):
             self.assertEqual(state.apply({"source": "ok", "cities": {"Львів": code}}), [])
             self.assertEqual(state.icon, "unknown")
             self.assertTrue(state.connected)
@@ -320,7 +334,8 @@ class TestingServerTests(unittest.TestCase):
         self.transition("Y", "yellow")
         self.assert_popup("Y")
         self.assertFalse(previous_window.winfo_exists())
-        self.transition("N", "gray")
+        self.write(" ")
+        self.wait(lambda: self.app.state.icon == "gray")
         self.assert_popup("N")
         self.transition("R", "red")
         self.assert_popup("R")
