@@ -1,1 +1,2 @@
 httpx
+pycaw>=20260927; sys_platform == "win32"

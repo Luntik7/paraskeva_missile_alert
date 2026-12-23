@@ -2,5 +2,10 @@
   "cities": {
     "Львів": ["Y", "R"]
   },
-  "sound": true
+  "sound": true,
+  "audio_ducking": {
+    "enabled": true,
+    "remaining_percent": 15,
+    "minimum_percent": 10
+  }
 }

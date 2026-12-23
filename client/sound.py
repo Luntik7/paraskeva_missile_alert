@@ -11,14 +11,25 @@ SOUND_FILES = {"P": "yellow.wav", "Y": "yellow.wav", "R": "red.wav", "N": "clear
 
 
 class SoundPlayer:
-    def __init__(self, enabled):
+    def __init__(self, enabled, ducking=None):
         self.enabled = enabled
+        self.ducking = ducking
 
     def stop(self):
         try:
             winsound.PlaySound(None, 0)
         except RuntimeError:
             logger.exception("Не вдалося зупинити звук")
+        finally:
+            if self.ducking is not None:
+                self.ducking.stop()
+
+    def _play(self, path, flags=0):
+        winsound.PlaySound(
+            str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT | flags
+        )
+        if self.ducking is not None:
+            self.ducking.start()
 
     def play_scheduled(self, sound_path):
         self.stop()
@@ -27,8 +38,7 @@ class SoundPlayer:
         try:
             relative = normalize_sound_path(sound_path)
             path = asset_path(*relative.split("/")[1:])
-            winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC |
-                               winsound.SND_LOOP | winsound.SND_NODEFAULT)
+            self._play(path, winsound.SND_LOOP)
         except (OSError, RuntimeError, ValueError):
             logger.exception("Не вдалося відтворити звук події %s", sound_path)
 
@@ -39,9 +49,7 @@ class SoundPlayer:
             with wave.open(str(path), "rb") as source:
                 duration = source.getnframes() / source.getframerate()
             if self.enabled or force:
-                winsound.PlaySound(
-                    str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT
-                )
+                self._play(path)
             return max(1000, int(duration * 1000))
         except (OSError, wave.Error, EOFError, RuntimeError):
             logger.exception("Не вдалося відтворити %s", path)

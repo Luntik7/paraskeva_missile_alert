@@ -12,7 +12,10 @@ from pathlib import Path
 
 CLIENT = Path(__file__).resolve().parent
 ROOT = CLIENT.parent
-DEPENDENCIES = ("httpx", "httpcore", "anyio", "certifi", "idna", "h11", "typing_extensions")
+DEPENDENCIES = (
+    "httpx", "httpcore", "anyio", "certifi", "idna", "h11", "typing_extensions",
+    "pycaw", "comtypes", "psutil",
+)
 OPTIONAL_DEPENDENCIES = ("sniffio", "exceptiongroup")
 
 

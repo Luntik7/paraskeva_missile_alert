@@ -14,10 +14,18 @@ ACTIVE_CODES = {"P", "Y", "R"}
 
 
 @dataclass(frozen=True)
+class DuckingConfig:
+    enabled: bool = True
+    remaining_percent: int = 15
+    minimum_percent: int = 10
+
+
+@dataclass(frozen=True)
 class Config:
     server_url: str
     cities: dict[str, list[str]]
     sound: bool
+    audio_ducking: DuckingConfig = DuckingConfig()
 
 
 def load_server_url(path: Path) -> str:
@@ -74,7 +82,19 @@ def load_config(path: Path | None = None) -> Config:
         raise ValueError("cities має містити міста зі списками рівнів P, Y або R")
     if not isinstance(sound, bool):
         raise ValueError("sound має бути true або false")
-    return Config(server_url, cities, sound)
+    ducking = data.get("audio_ducking", {})
+    if not isinstance(ducking, dict):
+        raise ValueError("audio_ducking має бути об’єктом")
+    defaults = DuckingConfig()
+    enabled = ducking.get("enabled", defaults.enabled)
+    remaining = ducking.get("remaining_percent", defaults.remaining_percent)
+    minimum = ducking.get("minimum_percent", defaults.minimum_percent)
+    if type(enabled) is not bool:
+        raise ValueError("audio_ducking.enabled має бути true або false")
+    for key, value in (("remaining_percent", remaining), ("minimum_percent", minimum)):
+        if type(value) is not int or not 0 <= value <= 100:
+            raise ValueError(f"audio_ducking.{key} має бути цілим числом від 0 до 100")
+    return Config(server_url, cities, sound, DuckingConfig(enabled, remaining, minimum))
 
 
 def asset_path(*parts: str) -> Path:

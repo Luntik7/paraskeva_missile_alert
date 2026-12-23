@@ -9,6 +9,7 @@ from pathlib import Path
 from tkinter import messagebox
 
 from .config import ACTIVE_CODES, load_config
+from .ducking import AudioDucker
 from .gui import APP_NAME, AlertPopup, ScheduledPopup
 from .network import SSEWorker
 from .scheduled import ScheduledEvents
@@ -37,7 +38,7 @@ class Application:
         self.state = AlertState(config.cities)
         self.events = queue.SimpleQueue()
         self.worker = SSEWorker(config.server_url, self.events)
-        self.sound = SoundPlayer(config.sound)
+        self.sound = SoundPlayer(config.sound, AudioDucker(root, config.audio_ducking))
         self.popup = AlertPopup(root, self.sound)
         self.schedules = ScheduledEvents()
         self.scheduled_popup = ScheduledPopup(root, self.sound, self.schedules.dismiss)

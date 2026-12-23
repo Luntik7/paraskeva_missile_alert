@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import socket
@@ -10,11 +11,12 @@ import tkinter as tk
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
 from client.app import Application
-from client.config import Config, load_config, load_server_url
+from client.config import Config, DuckingConfig, load_config, load_server_url
+from client.ducking import AudioDucker
 from client.sound import SoundPlayer
 from client.state import AlertState
 from client.tray import SingleInstance, WM_TRAY, WM_RBUTTONUP, post_message
@@ -37,6 +39,21 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(load_config().server_url, "https://192.168.1.100:8080")
                 test = ROOT / "testing_server" / "client_config.test.json"
                 self.assertEqual(load_config(test).server_url, "http://127.0.0.1:8001")
+
+    def test_audio_ducking_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client_config.json"
+            data = {"server_url": "http://127.0.0.1:8001", "cities": {"Львів": ["R"]}}
+            path.write_text(json.dumps(data), encoding="utf-8")
+            self.assertEqual(load_config(path).audio_ducking, DuckingConfig())
+            data["audio_ducking"] = {"enabled": False, "remaining_percent": 20, "minimum_percent": 5}
+            path.write_text(json.dumps(data), encoding="utf-8")
+            self.assertEqual(load_config(path).audio_ducking, DuckingConfig(False, 20, 5))
+            for invalid in (None, {"enabled": 1}, {"remaining_percent": True}, {"minimum_percent": 101}):
+                data["audio_ducking"] = invalid
+                path.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    load_config(path)
 
     def test_invalid_endpoint_and_ipv6(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -109,6 +126,69 @@ class StateTests(unittest.TestCase):
             self.assertEqual(play.call_args.args, (None, 0))
 
 
+class MixerVolume:
+    def __init__(self, level, muted=False):
+        self.level = level
+        self.muted = muted
+
+    def GetMasterVolume(self):
+        return self.level
+
+    def GetMute(self):
+        return self.muted
+
+    def SetMasterVolume(self, level, context):
+        self.level = level
+
+
+class DuckingTests(unittest.TestCase):
+    def test_floor_quiet_muted_new_and_manually_adjusted_sessions(self):
+        loud = MixerVolume(.8)
+        medium = MixerVolume(.5)
+        quiet = MixerVolume(.05)
+        muted = MixerVolume(.7, muted=True)
+        late = MixerVolume(.7)
+        sessions = [("loud", loud), ("medium", medium), ("quiet", quiet), ("muted", muted)]
+        root = Mock()
+        ducking = AudioDucker(root, DuckingConfig())
+        with patch("client.ducking.playing_sessions", return_value=sessions):
+            ducking.start()
+            self.assertAlmostEqual(loud.level, .12)
+            self.assertAlmostEqual(medium.level, .1)
+            self.assertAlmostEqual(quiet.level, .05)
+            self.assertAlmostEqual(muted.level, .7)
+            medium.level = .4
+            sessions.append(("late", late))
+            root.after.call_args.args[1]()
+            self.assertAlmostEqual(late.level, .105)
+            self.assertAlmostEqual(loud.level, .12)
+            ducking.stop()
+        self.assertAlmostEqual(loud.level, .8)
+        self.assertAlmostEqual(late.level, .7)
+        self.assertAlmostEqual(medium.level, .4)
+        root.after_cancel.assert_called_once()
+
+    def test_only_successful_playback_starts_ducking(self):
+        ducking = Mock()
+        player = SoundPlayer(False, ducking)
+        with patch("client.sound.winsound.PlaySound") as playback:
+            player.play("Y")
+            player.play_scheduled("assets/sounds/metronome.wav")
+            ducking.start.assert_not_called()
+            playback.side_effect = lambda path, _: self.fail_playback(path)
+            with self.assertLogs("client.sound", "ERROR"):
+                player.play("Y", force=True)
+            ducking.start.assert_not_called()
+            playback.side_effect = None
+            player.play("Y", force=True)
+            ducking.start.assert_called_once()
+
+    @staticmethod
+    def fail_playback(path):
+        if path is not None:
+            raise RuntimeError("audio output unavailable")
+
+
 @unittest.skipUnless(os.name == "nt", "Windows desktop required")
 class TestingServerTests(unittest.TestCase):
     def setUp(self):
@@ -123,6 +203,10 @@ class TestingServerTests(unittest.TestCase):
         audio_patch = patch("client.sound.winsound.PlaySound")
         self.audio = audio_patch.start()
         self.addCleanup(audio_patch.stop)
+        self.mixer_volume = MixerVolume(.8)
+        mixer_patch = patch("client.ducking.playing_sessions", return_value=[("music", self.mixer_volume)])
+        mixer_patch.start()
+        self.addCleanup(mixer_patch.stop)
         # Explorer's notification-area API may be unavailable to an isolated test
         # process. The native window and icons still load.
         tray_patch = patch("client.tray.notify_icon", return_value=True)
@@ -142,6 +226,9 @@ class TestingServerTests(unittest.TestCase):
         finally:
             self.stop_server()
             self.directory.cleanup()
+            # Release Tk callback cycles on the GUI thread before starting another worker.
+            self.application = self.app = self.root = None
+            gc.collect()
 
     def stop_server(self):
         if self.process is not None:
@@ -210,6 +297,7 @@ class TestingServerTests(unittest.TestCase):
 
         self.transition("Y", "yellow")
         self.assert_popup("Y")
+        self.assertAlmostEqual(self.mixer_volume.level, .12)
         self.assertTrue(self.tray_api.called)
         previous_window = self.app.popup.window
         self.settle()
@@ -220,6 +308,7 @@ class TestingServerTests(unittest.TestCase):
                 yield child
                 yield from walk(child)
         next(widget for widget in walk(previous_window) if isinstance(widget, tk.Button)).invoke()
+        self.assertAlmostEqual(self.mixer_volume.level, .8)
         self.assertEqual(self.audio.call_args.args, (None, 0))
         self.assertEqual(self.app.state.previous["Львів"], "Y")
         self.settle()
@@ -271,6 +360,20 @@ class TestingServerTests(unittest.TestCase):
         self.wait(lambda: self.app.state.icon == "red")
         self.assert_popup("R")
 
+    def test_playback_completion_restores_volume(self):
+        self.write("N")
+        self.start_server()
+        self.start_client()
+        self.wait(lambda: self.app.state.icon == "gray")
+        self.app.test_sound()
+        self.assertAlmostEqual(self.mixer_volume.level, .12)
+        # The full soundtrack is unnecessary here. Run its normal completion callback sooner.
+        popup = self.app.popup
+        self.root.after_cancel(popup.timer)
+        popup.timer = self.root.after(30, popup._finished)
+        self.wait(lambda: popup.window is None)
+        self.assertAlmostEqual(self.mixer_volume.level, .8)
+
     def test_scheduled_event_reconnect_mute_and_alert_priority(self):
         self.write("N")
         self.start_server()
@@ -287,6 +390,7 @@ class TestingServerTests(unittest.TestCase):
         self.assertTrue(window.attributes("-topmost"))
         self.assertTrue(self.audio.call_args.args[0].endswith("clear.wav"))
         self.assertTrue(self.audio.call_args.args[1] & 8)  # SND_LOOP
+        self.assertAlmostEqual(self.mixer_volume.level, .12)
         deadline = self.app.scheduled_popup.event.deadline
         self.settle()
         self.assertIs(self.app.scheduled_popup.window, window)
@@ -300,6 +404,8 @@ class TestingServerTests(unittest.TestCase):
         self.settle()
         self.assertIsNone(self.app.scheduled_popup.window)
         self.assertEqual(self.audio.call_args.args, (None, 0))
+
+        self.assertAlmostEqual(self.mixer_volume.level, .8)
 
         event["id"] = "second"
         event["sound_path"] = "assets/sounds/metronome.wav"
@@ -381,6 +487,7 @@ class TestingServerTests(unittest.TestCase):
         self.assertIsNone(self.app.popup.window)
         self.assertEqual(self.audio.call_args.args, (None, 0))
         self.assertEqual(menu_threads, [tray_thread] * 3)
+        self.assertAlmostEqual(self.mixer_volume.level, .8)
 
 
 if __name__ == "__main__":
